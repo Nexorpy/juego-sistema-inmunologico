@@ -1,0 +1,424 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Immune System: The Battle Within</title>
+    <script src="./tailwind.js"></script>
+    <style>
+        body {
+            font-family: 'Inter', sans-serif;
+            margin: 0;
+            overflow: hidden;
+            background-color: #0d1117;
+            color: #ffffff;
+            display: flex;
+            flex-direction: column;
+            align-items: center;
+            justify-content: center;
+            min-height: 100vh;
+        }
+        canvas {
+            display: block;
+            width: 100%;
+            height: 100%;
+            border-radius: 12px;
+            box-shadow: 0 4px 12px rgba(0, 0, 0, 0.5);
+        }
+        .container {
+            position: relative;
+            width: 100%;
+            max-width: 1024px;
+            height: 70vh;
+            display: flex;
+            flex-direction: column;
+            align-items: center;
+            padding: 16px;
+        }
+        .control-panel {
+            background-color: #161b22;
+            padding: 1rem;
+            border-radius: 12px;
+            box-shadow: 0 4px 8px rgba(0, 0, 0, 0.3);
+            margin-top: 16px;
+            width: 100%;
+            max-width: 1024px;
+        }
+        .info-box {
+            background-color: #24292f;
+            border-radius: 8px;
+            padding: 0.75rem;
+            margin-top: 12px;
+            min-height: 80px;
+            font-size: 0.875rem;
+            line-height: 1.5;
+            overflow-y: auto;
+            max-height: 120px;
+            transition: all 0.3s ease-in-out;
+        }
+        .info-message {
+            margin-bottom: 0.5rem;
+            opacity: 0;
+            animation: fadeIn 0.5s forwards;
+        }
+        @keyframes fadeIn {
+            from { opacity: 0; }
+            to { opacity: 1; }
+        }
+    </style>
+</head>
+<body class="bg-[#0d1117]">
+
+    <div class="container flex flex-col items-center">
+        <h1 class="text-3xl font-bold mb-4 text-center">La Batalla Interna: Simulacion del Sistema Inmune</h1>
+        <canvas id="gameCanvas" class="w-full h-full"></canvas>
+
+        <div class="control-panel w-full flex flex-col md:flex-row items-center justify-between space-y-4 md:space-y-0 md:space-x-4">
+            <div class="flex flex-col space-y-2 w-full md:w-auto">
+                <label for="cellSelect" class="text-gray-300 text-sm">Elige tu célula:</label>
+                <div class="flex space-x-2">
+                    <button id="tCellBtn" class="px-4 py-2 bg-blue-600 hover:bg-blue-700 transition-colors duration-300 rounded-lg font-semibold text-white shadow-md focus:outline-none focus:ring-2 focus:ring-blue-500 focus:ring-opacity-50">T-Cell</button>
+                    <button id="bCellBtn" class="px-4 py-2 bg-purple-600 hover:bg-purple-700 transition-colors duration-300 rounded-lg font-semibold text-white shadow-md focus:outline-none focus:ring-2 focus:ring-purple-500 focus:ring-opacity-50">B-Cell</button>
+                    <button id="macrophageBtn" class="px-4 py-2 bg-yellow-600 hover:bg-yellow-700 transition-colors duration-300 rounded-lg font-semibold text-white shadow-md focus:outline-none focus:ring-2 focus:ring-yellow-500 focus:ring-opacity-50">Macrophage</button>
+                </div>
+            </div>
+            
+            <button id="startBtn" class="w-full md:w-auto px-6 py-3 bg-green-600 hover:bg-green-700 transition-colors duration-300 rounded-lg font-bold text-lg text-white shadow-lg focus:outline-none focus:ring-2 focus:ring-green-500 focus:ring-opacity-50" disabled>Start Simulation</button>
+            <button id="restartBtn" class="w-full md:w-auto px-6 py-3 bg-red-600 hover:bg-red-700 transition-colors duration-300 rounded-lg font-bold text-lg text-white shadow-lg focus:outline-none focus:ring-2 focus:ring-red-500 focus:ring-opacity-50" style="display: none;">Restart</button>
+        </div>
+
+        <div class="info-box w-full max-w-lg mt-4" id="infoBox">
+            <p>Welcome to the Immune System Simulation! Please select a cell type to begin.</p>
+            <p>Use the W, A, S, D keys or arrow keys to move your cell once the simulation starts.</p>
+        </div>
+
+    </div>
+
+    <!-- 3D Physics and Graphics Libraries -->
+    <script src="https://cdnjs.cloudflare.com/ajax/libs/three.js/r128/three.min.js"></script>
+    <script src="https://cdnjs.cloudflare.com/ajax/libs/cannon.js/0.6.2/cannon.min.js"></script>
+
+    <script>
+        // Set the debug log level
+        const setLogLevel = (level) => {
+            console.log(`Log level set to: ${level}`);
+        };
+        setLogLevel('Debug');
+
+        // --- Game State and Constants ---
+        const gameState = {
+            isStarted: false,
+            chosenCell: null,
+            playerMesh: null,
+            playerBody: null,
+            velocity: new THREE.Vector3(),
+            lastLog: 0,
+            pathogens: [],
+            allies: [],
+            score: 0
+        };
+
+        const config = {
+            cellSpeed: 10,
+            pathogenSpeed: 2.5,
+            cellHealth: 100,
+            pathogenHealth: 50,
+            maxPathogens: 10,
+            spawnInterval: 5000,
+            logTimeout: 3000
+        };
+
+        const explanations = {
+            'T-Cell': {
+                intro: "You have chosen to be a T-Cell. Your primary role is to identify and destroy infected host cells. Your mission is to seek out pathogens and eliminate them.",
+                combat: "Combat Initiated! You've located an infected cell. A T-Cell binds to the surface of the infected cell, releasing perforin and granzymes to induce programmed cell death (apoptosis), eliminating the threat.",
+                defeat: "T-Cell destroyed! Your cell was overwhelmed by the pathogen. Don't worry, the immune system will send more.",
+            },
+            'B-Cell': {
+                intro: "You have chosen to be a B-Cell. Your main job is to produce antibodies. Antibodies are like homing missiles that attach to pathogens, marking them for destruction by other immune cells.",
+                combat: "Combat Initiated! You've encountered a pathogen. A B-Cell produces antibodies that coat the pathogen's surface. These antibodies neutralize the pathogen and tag it for destruction by phagocytes.",
+                defeat: "B-Cell overwhelmed! Your cell couldn't produce enough antibodies in time. The immune system will learn from this encounter.",
+            },
+            'Macrophage': {
+                intro: "You have chosen to be a Macrophage. You are a 'big eater'. Your job is to patrol the body and engulf (phagocytose) foreign invaders, dead cells, and cellular debris.",
+                combat: "Combat Initiated! You've found a pathogen. A Macrophage engulfs the pathogen through phagocytosis, trapping it inside a vesicle. The pathogen is then broken down by digestive enzymes, and its antigens are displayed to other immune cells.",
+                defeat: "Macrophage consumed! Your cell was overpowered by the pathogen. Don't worry, your sacrifice has alerted other immune cells.",
+            }
+        };
+
+        // --- Three.js Setup ---
+        const canvas = document.getElementById('gameCanvas');
+        const scene = new THREE.Scene();
+        const camera = new THREE.PerspectiveCamera(75, canvas.clientWidth / canvas.clientHeight, 0.1, 1000);
+        const renderer = new THREE.WebGLRenderer({ canvas: canvas, antialias: true, alpha: true });
+        renderer.setSize(canvas.clientWidth, canvas.clientHeight);
+
+        window.addEventListener('resize', () => {
+            camera.aspect = canvas.clientWidth / canvas.clientHeight;
+            camera.updateProjectionMatrix();
+            renderer.setSize(canvas.clientWidth, canvas.clientHeight);
+        });
+
+        // Add lighting
+        const ambientLight = new THREE.AmbientLight(0x404040);
+        scene.add(ambientLight);
+        const directionalLight = new THREE.DirectionalLight(0xffffff, 0.5);
+        directionalLight.position.set(5, 5, 5).normalize();
+        scene.add(directionalLight);
+
+        // --- Cannon.js Physics Setup ---
+        const world = new CANNON.World();
+        world.gravity.set(0, 0, 0);
+        world.broadphase = new CANNON.NaiveBroadphase();
+        const physicsTimeStep = 1 / 60;
+
+        // --- Game Object Generation ---
+        function createPlayerCell(type) {
+            const material = new THREE.MeshLambertMaterial({ color: getCellColor(type), transparent: true, opacity: 0.9 });
+            const geometry = new THREE.IcosahedronGeometry(1.5, 1);
+            const mesh = new THREE.Mesh(geometry, material);
+            scene.add(mesh);
+
+            const body = new CANNON.Body({ mass: 1, shape: new CANNON.Sphere(1.5) });
+            body.position.set(0, 0, 0);
+            world.addBody(body);
+
+            return { mesh, body };
+        }
+
+        function createPathogen() {
+            const material = new THREE.MeshLambertMaterial({ color: 0xff3333, transparent: true, opacity: 0.9 });
+            const geometry = new THREE.DodecahedronGeometry(1.5, 0);
+            const mesh = new THREE.Mesh(geometry, material);
+            scene.add(mesh);
+
+            const body = new CANNON.Body({ mass: 1, shape: new CANNON.Sphere(1.5) });
+            const x = (Math.random() - 0.5) * 50;
+            const y = (Math.random() - 0.5) * 50;
+            const z = (Math.random() - 0.5) * 50;
+            body.position.set(x, y, z);
+            world.addBody(body);
+
+            const velocity = new THREE.Vector3((Math.random() - 0.5) * config.pathogenSpeed, (Math.random() - 0.5) * config.pathogenSpeed, (Math.random() - 0.5) * config.pathogenSpeed);
+            body.velocity.copy(velocity);
+
+            return { mesh, body, health: config.pathogenHealth };
+        }
+
+        // --- UI and Message Handling ---
+        const infoBox = document.getElementById('infoBox');
+        function displayMessage(text, type = 'info') {
+            const messageElement = document.createElement('p');
+            messageElement.className = `info-message ${type === 'combat' ? 'text-red-300' : 'text-gray-300'}`;
+            messageElement.innerText = text;
+            infoBox.appendChild(messageElement);
+            infoBox.scrollTop = infoBox.scrollHeight;
+
+            setTimeout(() => {
+                messageElement.remove();
+            }, config.logTimeout);
+        }
+
+        function getCellColor(type) {
+            switch (type) {
+                case 'T-Cell': return 0x3b82f6;
+                case 'B-Cell': return 0x9333ea;
+                case 'Macrophage': return 0xf59e0b;
+                default: return 0xffffff;
+            }
+        }
+
+        // --- Game Logic ---
+        function startGame() {
+            if (gameState.isStarted) return;
+            gameState.isStarted = true;
+            document.getElementById('startBtn').style.display = 'none';
+            document.getElementById('restartBtn').style.display = 'block';
+            displayMessage(explanations[gameState.chosenCell].intro);
+            spawnPathogen();
+        }
+
+        function restartGame() {
+            // Clean up old objects
+            gameState.pathogens.forEach(p => {
+                scene.remove(p.mesh);
+                world.remove(p.body);
+            });
+            gameState.pathogens = [];
+            
+            // Remove and recreate player cell
+            if (gameState.playerMesh) {
+                scene.remove(gameState.playerMesh);
+                world.remove(gameState.playerBody);
+            }
+            const playerObjects = createPlayerCell(gameState.chosenCell);
+            gameState.playerMesh = playerObjects.mesh;
+            gameState.playerBody = playerObjects.body;
+            camera.position.set(0, 0, 10);
+            camera.lookAt(gameState.playerMesh.position);
+
+            gameState.isStarted = false;
+            gameState.score = 0;
+            document.getElementById('startBtn').style.display = 'block';
+            document.getElementById('startBtn').disabled = true;
+            document.getElementById('restartBtn').style.display = 'none';
+
+            displayMessage("Game restarted. Choose your cell again to start a new simulation!");
+        }
+
+        let lastSpawnTime = Date.now();
+        function spawnPathogen() {
+            if (gameState.pathogens.length >= config.maxPathogens) return;
+            const pathogen = createPathogen();
+            gameState.pathogens.push(pathogen);
+            lastSpawnTime = Date.now();
+        }
+
+        function checkCollisions() {
+            world.step(physicsTimeStep);
+
+            // Update visuals to match physics
+            gameState.playerMesh.position.copy(gameState.playerBody.position);
+            gameState.playerMesh.quaternion.copy(gameState.playerBody.quaternion);
+
+            gameState.pathogens.forEach(p => {
+                p.mesh.position.copy(p.body.position);
+                p.mesh.quaternion.copy(p.body.quaternion);
+            });
+            
+            // Check for player-pathogen collisions
+            gameState.pathogens.forEach((pathogen, index) => {
+                const distance = gameState.playerMesh.position.distanceTo(pathogen.mesh.position);
+                if (distance < 3) {
+                    displayMessage(explanations[gameState.chosenCell].combat, 'combat');
+                    // "Combat" simulation
+                    scene.remove(pathogen.mesh);
+                    world.remove(pathogen.body);
+                    gameState.pathogens.splice(index, 1);
+                    gameState.score++;
+                    displayMessage(`Pathogen destroyed! Score: ${gameState.score}`);
+                }
+            });
+        }
+
+        let lastUpdateTime = Date.now();
+        function animate() {
+            requestAnimationFrame(animate);
+
+            if (!gameState.isStarted) {
+                renderer.render(scene, camera);
+                return;
+            }
+
+            const now = Date.now();
+            const deltaTime = (now - lastUpdateTime) / 1000;
+            lastUpdateTime = now;
+
+            // Apply player movement
+            const moveVector = new THREE.Vector3().copy(gameState.velocity).multiplyScalar(deltaTime * config.cellSpeed);
+            gameState.playerBody.position.vadd(moveVector, gameState.playerBody.position);
+            
+            checkCollisions();
+
+            // Spawn more pathogens periodically
+            if (now - lastSpawnTime > config.spawnInterval) {
+                spawnPathogen();
+            }
+
+            // Camera follow
+            const targetPosition = gameState.playerMesh.position;
+            camera.position.lerp(new THREE.Vector3(targetPosition.x, targetPosition.y, targetPosition.z + 15), 0.1);
+            camera.lookAt(targetPosition);
+
+            renderer.render(scene, camera);
+        }
+
+        // --- Event Listeners ---
+        document.getElementById('tCellBtn').addEventListener('click', () => {
+            selectCell('T-Cell');
+        });
+
+        document.getElementById('bCellBtn').addEventListener('click', () => {
+            selectCell('B-Cell');
+        });
+        
+        document.getElementById('macrophageBtn').addEventListener('click', () => {
+            selectCell('Macrophage');
+        });
+
+        function selectCell(type) {
+            if (gameState.playerMesh) {
+                scene.remove(gameState.playerMesh);
+                world.remove(gameState.playerBody);
+            }
+            gameState.chosenCell = type;
+            const playerObjects = createPlayerCell(type);
+            gameState.playerMesh = playerObjects.mesh;
+            gameState.playerBody = playerObjects.body;
+            camera.position.set(0, 0, 15);
+            camera.lookAt(gameState.playerMesh.position);
+
+            document.getElementById('startBtn').disabled = false;
+            displayMessage(`You have selected the ${type}. Press 'Start Simulation' to begin.`);
+            document.querySelectorAll('button').forEach(btn => btn.classList.remove('ring-4', 'ring-offset-2', 'ring-opacity-75', 'ring-white'));
+            document.getElementById(`${type.toLowerCase().charAt(0)}CellBtn`).classList.add('ring-4', 'ring-offset-2', 'ring-opacity-75', 'ring-white');
+        }
+
+        document.getElementById('startBtn').addEventListener('click', startGame);
+        document.getElementById('restartBtn').addEventListener('click', restartGame);
+
+        const keys = {};
+        document.addEventListener('keydown', (event) => {
+            keys[event.key.toLowerCase()] = true;
+            updateVelocity();
+        });
+        document.addEventListener('keyup', (event) => {
+            keys[event.key.toLowerCase()] = false;
+            updateVelocity();
+        });
+
+        function updateVelocity() {
+            if (!gameState.isStarted) return;
+            gameState.velocity.set(0, 0, 0);
+            if (keys['w'] || keys['arrowup']) gameState.velocity.z -= 1;
+            if (keys['s'] || keys['arrowdown']) gameState.velocity.z += 1;
+            if (keys['a'] || keys['arrowleft']) gameState.velocity.x -= 1;
+            if (keys['d'] || keys['arrowright']) gameState.velocity.x += 1;
+            gameState.velocity.normalize();
+        }
+
+        // Add a simple fluid-like background with red blood cells
+        function createBloodCell(size = 1) {
+            const geometry = new THREE.TorusGeometry(size * 1.5, size * 0.5, 8, 16);
+            const material = new THREE.MeshLambertMaterial({ color: 0x8b0000, transparent: true, opacity: 0.2 });
+            const mesh = new THREE.Mesh(geometry, material);
+            mesh.position.set((Math.random() - 0.5) * 100, (Math.random() - 0.5) * 100, (Math.random() - 0.5) * 100);
+            mesh.rotation.x = Math.random() * Math.PI;
+            mesh.rotation.y = Math.random() * Math.PI;
+            scene.add(mesh);
+            return mesh;
+        }
+
+        const bloodCells = [];
+        for (let i = 0; i < 50; i++) {
+            bloodCells.push(createBloodCell(Math.random() * 2 + 1));
+        }
+
+        function animateBloodCells() {
+            bloodCells.forEach(cell => {
+                cell.rotation.x += 0.001;
+                cell.rotation.y += 0.002;
+                cell.position.z += 0.01;
+                if (cell.position.z > 50) {
+                    cell.position.z = -50;
+                }
+            });
+            requestAnimationFrame(animateBloodCells);
+        }
+
+        animateBloodCells();
+        animate(); // Start the main game loop
+
+    </script>
+</body>
+</html>
